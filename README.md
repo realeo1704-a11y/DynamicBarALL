@@ -6,6 +6,8 @@
 
 An Android app (version 12 or later) that replicates the "dynamic bar" feature from four different systems: ColorOS 17 (OPPO), One UI 9.5 (Samsung), OriginOS 7 (vivo), and HarmonyOS (Huawei). It includes a capsule around the camera, transitions between activities, cards, and an "island" view on the lock screen. Position and behavior can be customized for each style, while the content displayed remains consistent across all of them. Built with Kotlin; no external libraries used.
 
+Watch the video I made about it: [DynamicBar: I and Claude Put 4 Dynamic Bars in One Android App](https://youtu.be/FGScr_nTiKQ).
+
     ./gradlew assembleRelease # app/build/outputs/apk/release/app-release.apk
     ./gradlew testDebugUnitTest
 
