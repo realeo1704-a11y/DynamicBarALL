@@ -1,0 +1,94 @@
+package com.dynamicbar.app
+
+import android.content.Context
+import android.content.SharedPreferences
+
+class Prefs(context: Context) {
+    val store: SharedPreferences = context.getSharedPreferences("bar", Context.MODE_PRIVATE)
+
+    fun on(key: String, default: Boolean = true) = store.getBoolean(key, default)
+    fun number(key: String) = store.getInt(key, 0)
+    fun set(key: String, value: Boolean) = store.edit().putBoolean(key, value).apply()
+    fun set(key: String, value: Int) = store.edit().putInt(key, value).apply()
+
+    /** The look in use, or null until one has been chosen. */
+    var style: Style?
+        get() = store.getString(STYLE, null)?.let { key -> Style.entries.firstOrNull { it.key == key } }
+        set(value) = store.edit().putString(STYLE, value?.key).apply()
+
+    /** Where a setting that every look has for itself is kept. ColorOS came first, so its settings have the plain name. */
+    fun own(key: String, style: Style = this.style ?: Style.COLOR) = if (style == Style.COLOR) key else "${style.key}:$key"
+
+    /** The settings of the look in use, applied to [place]. */
+    fun dress(place: BarPlace, density: Float): BarPlace {
+        fun on(key: String, default: Boolean = true) = this.on(own(key), default)
+        fun number(key: String) = this.number(own(key))
+        return place.copy(
+            bottom = on(BOTTOM, false), extraWidth = number(WIDTH) * density, shiftX = number(SHIFT_X) * density, shiftY = number(SHIFT_Y) * density,
+            haptics = on(HAPTICS), tapOpensApp = on(TAP_OPENS_APP, false), autoOpen = on(AUTO_OPEN, false), cards = number(CARDS), grey = on(GREY, false), glow = on(GLOW),
+        )
+    }
+
+    fun mode(pkg: String) = store.getInt(APP + pkg, AUTO)
+    fun setMode(pkg: String, mode: Int) = set(APP + pkg, mode)
+
+    /** Apps that sent a notification since the bar was installed. */
+    fun seen(): Set<String> = store.getStringSet(SEEN, null).orEmpty()
+    fun addSeen(pkg: String) {
+        if (pkg !in seen()) store.edit().putStringSet(SEEN, seen() + pkg).apply()
+    }
+
+    /** Packages in the quick panel, in the order they were chosen. */
+    var favorites: List<String>
+        get() = store.getString(FAVORITES, null)?.split(' ')?.filter(String::isNotEmpty).orEmpty()
+        set(value) = store.edit().putString(FAVORITES, value.joinToString(" ")).apply()
+
+    companion object {
+        const val BOTTOM = "bottom"
+        const val LOCK = "lock"
+        const val WIDTH = "width"
+        const val SHIFT_X = "shift_x"
+        const val SHIFT_Y = "shift_y"
+        const val HIDE_FULLSCREEN = "hide_fullscreen"
+        const val STYLE = "style"
+        const val HAPTICS = "haptics"
+        /** The switch in the quick settings. */
+        const val ENABLED = "enabled"
+        const val AUTO_OPEN = "auto_open"
+        const val GLASS = "glass"
+        const val TAP_OPENS_APP = "tap_opens_app"
+        const val CARDS = "cards"
+        const val GREY = "grey"
+        const val GLOW = "glow"
+
+        const val MUSIC = "src_music"
+        const val CALLS = "src_calls"
+        const val TIMERS = "src_timers"
+        const val NAVIGATION = "src_navigation"
+        const val PROGRESS = "src_progress"
+        const val RECORDING = "src_recording"
+        const val CHARGING = "src_charging"
+        const val HEADSET = "src_headset"
+        const val RINGER = "src_ringer"
+        const val TORCH = "src_torch"
+        /** Off by default: the original keeps ordinary messages out of the capsule. */
+        const val MESSAGES = "src_messages"
+        const val CODES = "src_codes"
+        const val WIFI = "src_wifi"
+        const val BATTERY = "src_battery"
+        const val QUIET = "src_quiet"
+
+        /** The quick panel behind a tap on the empty centre. */
+        const val PANEL = "panel"
+        const val HIDE_IN_APP = "hide_in_app"
+
+        /** Prefix of the choice made for one app: [AUTO], [ALWAYS] or [NEVER]. */
+        const val APP = "app:"
+        const val AUTO = 0
+        const val ALWAYS = 1
+        const val NEVER = 2
+        private const val SEEN = "seen"
+        private const val FAVORITES = "favorites"
+        const val MAX_FAVORITES = 5
+    }
+}

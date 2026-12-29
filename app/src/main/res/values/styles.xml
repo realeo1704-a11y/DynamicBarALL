@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme" parent="android:Theme.DeviceDefault.Light.NoActionBar">
+        <item name="android:windowLayoutInDisplayCutoutMode">always</item>
+        <item name="android:windowBackground">@color/page</item>
+    </style>
+    <!-- All of these come from the wallpaper of the user. -->
+    <color name="page">@android:color/system_neutral1_50</color>
+    <color name="card">@android:color/system_neutral1_0</color>
+    <color name="ink">@android:color/system_neutral1_900</color>
+    <color name="ink2">@android:color/system_neutral2_600</color>
+    <color name="line">#1F000000</color>
+    <color name="track">@android:color/system_neutral2_100</color>
+    <color name="accent">@android:color/system_accent1_600</color>
+    <color name="on_accent">@android:color/system_accent1_0</color>
+    <color name="soft">@android:color/system_accent1_100</color>
+    <color name="on_soft">@android:color/system_accent1_900</color>
+    <color name="chip">@android:color/system_accent2_100</color>
+    <bool name="light_bars">true</bool>
+</resources>
