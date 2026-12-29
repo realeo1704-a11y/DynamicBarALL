@@ -1,28 +1,24 @@
 # Dynamic Bar
 
-App Android (12 o successivo) che riproduce la barra dinamica di quattro sistemi, a scelta: ColorOS 17
-(OPPO), One UI 9.5 (Samsung), OriginOS 7 (vivo) e HarmonyOS (Huawei). Capsula attorno alla fotocamera, scorrimento tra
-le attività, schede e isola nella schermata di blocco. Posizione e comportamento si regolano per
-ogni stile; che cosa mostrare vale per tutti. Kotlin, nessuna libreria esterna.
+An Android app (version 12 or later) that replicates the "dynamic bar" feature from four different systems: ColorOS 17 (OPPO), One UI 9.5 (Samsung), OriginOS 7 (vivo), and HarmonyOS (Huawei). It includes a capsule around the camera, transitions between activities, cards, and an "island" view on the lock screen. Position and behavior can be customized for each style, while the content displayed remains consistent across all of them. Built with Kotlin; no external libraries used.
 
-    ./gradlew assembleRelease     # app/build/outputs/apk/release/app-release.apk
+    ./gradlew assembleRelease # app/build/outputs/apk/release/app-release.apk
     ./gradlew testDebugUnitTest
 
-| File | Cosa fa |
+| File | Function |
 | --- | --- |
-| `BarView.kt`, `BarContent.kt` | ColorOS 17, e la base degli altri stili: movimenti presi dal video, gesti, contenuto |
-| `OneBarView.kt`, `OneContent.kt` | One UI 9.5: capsule che si spingono, schede a mazzo |
-| `OriginBarView.kt`, `OriginContent.kt` | OriginOS 7: goccia accanto alla capsula, scheda attorno alla fotocamera |
-| `HarmonyBarView.kt`, `HarmonyContent.kt` | HarmonyOS: goccia a destra della fotocamera, schede che ne sgocciolano fuori |
-| `MainActivity.kt`, `Page.kt`, `Ui.kt` | interfaccia in Material 3 Expressive: tre schede, gruppi di righe, interruttori e cursori |
-| `Style.kt`, `StyleActivity.kt` | elenco degli stili e schermata per sceglierli |
-| `BarService.kt`, `Frost.kt` | finestra sopra lo schermo e sfocatura dello sfondo |
-| `NotificationReader.kt` | riconosce timer, download, chiamate e il resto dalle notifiche |
-| `NotificationSource.kt` | ascolta notifiche e lettori musicali |
-| `QuickPanel.kt` | pannello che si apre toccando il centro vuoto |
-| `ReplyActivity.kt`, `FavoritesActivity.kt`, `AppsActivity.kt`, `BarTile.kt` | risposta ai messaggi, app del pannello, scelta per app, interruttore nella tendina |
-| `SystemSource.kt` | batteria, cuffie, Wi-Fi, suoneria, torcia |
-| `Live.kt` | elenco e ordine delle attività |
+| `BarView.kt`, `BarContent.kt` | ColorOS 17, and the foundation for other styles: motion patterns derived from video, gestures, and content |
+| `OneBarView.kt`, `OneContent.kt` | One UI 9.5: capsules that push against each other, stacked cards |
+| `OriginBarView.kt`, `OriginContent.kt` | OriginOS 7: a "drop" shape next to the capsule, a card surrounding the camera |
+| `HarmonyBarView.kt`, `HarmonyContent.kt` | HarmonyOS: a "drop" shape to the right of the camera, with cards "dripping" out from it |
+| `MainActivity.kt`, `Page.kt`, `Ui.kt` | Interface built with Material 3 Expressive: features three tabs, grouped rows, switches, and sliders |
+| `Style.kt`, `StyleActivity.kt` | A list of available styles and a screen for selecting them |
+| `BarService.kt`, `Frost.kt` | Manages an overlay window on top of the screen and applies a background blur |
+| `NotificationReader.kt` | Detects timers, downloads, calls, and other events from system notifications |
+| `NotificationSource.kt` | listens for notifications and music player status |
+| `QuickPanel.kt` | panel that opens when tapping the empty center area |
+| `ReplyActivity.kt`, `FavoritesActivity.kt`, `AppsActivity.kt`, `BarTile.kt` | message replies, panel apps, app selection, quick-settings tile |
+| `SystemSource.kt` | battery, headphones, Wi-Fi, ringtone, flashlight |
+| `Live.kt` | list and order of active tasks |
 
-`keystore/dynamicbar.jks` firma l'APK: conservalo, serve per installare gli aggiornamenti sopra la
-versione attuale.
+`keystore/dynamicbar.jks` | signs the APK: keep this file safe; it is required to install updates over the current version.
