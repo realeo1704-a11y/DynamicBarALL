@@ -22,8 +22,8 @@ android {
         applicationId = "com.dynamicbar.app"
         minSdk = 31
         targetSdk = 36
-        versionCode = 9
-        versionName = "5.1"
+        versionCode = 17
+        versionName = "0.1.4 beta"
     }
 
     // Self-signed key so an updated build installs over the previous one.

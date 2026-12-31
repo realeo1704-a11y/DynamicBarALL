@@ -29,6 +29,7 @@ class PreviewStage(context: Context, private val prefs: Prefs, private val fixed
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var touchable: List<Rect> = emptyList()
     private var camera = RectF()
+    private var eye = Eye.AUTO
 
     init {
         setWillNotDraw(false)
@@ -52,7 +53,10 @@ class PreviewStage(context: Context, private val prefs: Prefs, private val fixed
             addView(bar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         }
         camera.set(width / 2f - 11 * dp, 9 * dp, width / 2f + 11 * dp, 31 * dp)
-        val place = BarPlace(width, height, (40 * dp).toInt(), (18 * dp).toInt(), camera, bottom = false, haptics = false, onDark = false)
+        eye = if (bare) Eye.AUTO else Eye.of(prefs)
+        val seen = if (bare) camera else eye.place(RectF(camera), width.toFloat(), 40 * dp, dp, prefs.number(Prefs.EYE_WIDE), prefs.number(Prefs.EYE_HIGH))
+        camera.set(seen ?: RectF())
+        val place = BarPlace(width, height, (40 * dp).toInt(), (18 * dp).toInt(), seen?.let(::RectF), bottom = false, haptics = false, onDark = false, still = style == Style.IOS)
         bar.place(if (fixed != null) place else prefs.dress(place, dp))
         bar.show(center.visible())
         invalidate()
@@ -79,7 +83,7 @@ class PreviewStage(context: Context, private val prefs: Prefs, private val fixed
     override fun dispatchDraw(canvas: Canvas) {
         super.dispatchDraw(canvas)
         paint.color = 0xFF000000.toInt()
-        canvas.drawOval(camera, paint)
+        if (!camera.isEmpty) eye.draw(canvas, camera, paint)
     }
 
     /** A look on show leaves touches to what it lies on. */
@@ -152,6 +156,7 @@ class PreviewStage(context: Context, private val prefs: Prefs, private val fixed
             Style.ONE to intArrayOf(0xFF9CCBEA.toInt(), 0xFF3E8FD6.toInt(), 0xFF1D5FAE.toInt()),
             Style.ORIGIN to intArrayOf(0xFF22A9D8.toInt(), 0xFF2CC3D2.toInt(), 0xFF3FE0C8.toInt()),
             Style.HARMONY to intArrayOf(0xFFDCC8A4.toInt(), 0xFFB98A5C.toInt(), 0xFF3A2A1E.toInt()),
+            Style.IOS to intArrayOf(0xFFF6A15B.toInt(), 0xFFE0608A.toInt(), 0xFF4A3FA6.toInt()),
         )
     }
 }

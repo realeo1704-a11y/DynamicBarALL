@@ -19,20 +19,22 @@ class HarmonyContent(context: Context, dp: Float, private val both: () -> Boolea
 
     // region Capsule
 
-    /** Some phones report the hole together with the strip above it, so only the smaller side counts. */
-    private fun holeHalf(p: BarPlace) = (BarView.cameraInCapsule(p)?.let { min(it.width(), it.height()) } ?: (21.5f * dp)) / 2
+    private fun holeHalf(p: BarPlace) = (BarView.cameraInCapsule(p)?.width() ?: (21.5f * dp)) / 2
+
+    /** Where the text beside the symbol begins: always clear of it, however thick the capsule is. */
+    private fun start(height: Float) = height + 5.7f * dp
 
     override fun capsuleHeight(p: BarPlace) =
-        if (p.bottom) super.capsuleHeight(p) else max(27.8f * dp, holeHalf(p) * 2 + 5 * dp)
+        if (p.bottom) super.capsuleHeight(p) else max(27.8f * dp, eyeHigh(p) + 5 * dp)
 
     /** Alone it is centred on the camera; beside a drop only its right end is. */
     override fun capsuleWidth(item: LiveItem, p: BarPlace): Float {
         if (p.bottom) return super.capsuleWidth(item, p)
         val h = capsuleHeight(p)
         val trail = narrow { trailWidth(item, TEXT * dp) }
-        val width = if (both()) START * dp + trail + 10.8f * dp + holeHalf(p) + h / 2
+        val width = if (both()) start(h) + trail + 10.8f * dp + holeHalf(p) + h / 2
         else max(h + 5 * dp, trail + 19.5f * dp).let { (it + holeHalf(p)) * 2 }
-        return (width + p.extraWidth).coerceIn(h * 2, p.screenWidth * 0.6f)
+        return (width + p.extraWidth).coerceIn(h * 2, widest(p, 0.6f))
     }
 
     override fun drawCapsule(c: Canvas, item: LiveItem, p: BarPlace, r: RectF, alpha: Float) {
@@ -41,7 +43,7 @@ class HarmonyContent(context: Context, dp: Float, private val both: () -> Boolea
         narrow {
             val w = trailWidth(item, TEXT * dp)
             // Beside the symbol when there is a drop, else at the far end.
-            val right = lerp(r.right - 10 * dp, r.left + START * dp + w, apart().coerceIn(0f, 1f))
+            val right = lerp(r.right - 10 * dp, r.left + start(h) + w, apart().coerceIn(0f, 1f))
             val hole = BarView.cameraInCapsule(p)
             // It fades where it would go under the camera.
             val hidden = if (hole == null) 0f else {
@@ -297,9 +299,8 @@ class HarmonyContent(context: Context, dp: Float, private val both: () -> Boolea
     // endregion
 
     private companion object {
-        /** Size of the text in the capsule, and where it starts beside the symbol. */
+        /** Size of the text in the capsule. */
         const val TEXT = 12.7f
-        const val START = 33.5f
         val RED = 0xFFF2303E.toInt()
     }
 }

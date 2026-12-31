@@ -2,8 +2,11 @@ package com.dynamicbar.app
 
 import android.app.Notification
 import android.app.NotificationManager
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.media.AudioDeviceCallback
@@ -24,6 +27,7 @@ class NotificationSource : NotificationListenerService() {
 
     private lateinit var prefs: Prefs
     private lateinit var reader: NotificationReader
+    private lateinit var profiles: Profiles
     private val center = LiveCenter.shared
     private val main = Handler(Looper.getMainLooper())
     private val sessions by lazy { getSystemService(MediaSessionManager::class.java) }
@@ -40,6 +44,11 @@ class NotificationSource : NotificationListenerService() {
         if (key?.startsWith("src_") == true || key?.startsWith(Prefs.APP) == true) reload()
     }
 
+    /** Another profile was locked or opened, which decides what may be shown of it. */
+    private val profileReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = reload()
+    }
+
     /** The card tells what music plays on. */
     private val devices = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(added: Array<AudioDeviceInfo>) = players.values.forEach(Player::publish)
@@ -49,16 +58,19 @@ class NotificationSource : NotificationListenerService() {
     override fun onListenerConnected() {
         prefs = Prefs(this)
         reader = NotificationReader(this, prefs)
+        profiles = Profiles(this)
         prefs.store.registerOnSharedPreferenceChangeListener(prefsListener)
         val me = ComponentName(this, NotificationSource::class.java)
         sessions.addOnActiveSessionsChangedListener(sessionsListener, me, main)
         follow(sessions.getActiveSessions(me))
         getSystemService(AudioManager::class.java).registerAudioDeviceCallback(devices, main)
+        registerReceiver(profileReceiver, IntentFilter().apply { PROFILE_NEWS.forEach(::addAction) }, null, main, Context.RECEIVER_EXPORTED)
         reload()
         connected = this
     }
 
     override fun onListenerDisconnected() {
+        if (connected != null) unregisterReceiver(profileReceiver)
         connected = null
         getSystemService(AudioManager::class.java).unregisterAudioDeviceCallback(devices)
         sessions.removeOnActiveSessionsChangedListener(sessionsListener)
@@ -84,6 +96,11 @@ class NotificationSource : NotificationListenerService() {
         end(NOTE + sbn.key)
     }
 
+    /** What Siri may read of the notifications: nothing that is hidden from the bar. */
+    fun notes(): List<Book.Note> = activeNotifications.orEmpty().filter { sbn ->
+        sbn.packageName != packageName && !(profiles.isApart(sbn.user) && (prefs.number(Prefs.PROFILES) != Prefs.UNCOVER || profiles.isShut(sbn.user)))
+    }.sortedByDescending { it.postTime }.mapNotNull { Book.Note.of(it.key, reader.appName(it.packageName), it.packageName, it.notification) }.take(25)
+
     private fun end(id: String) {
         totals.remove(id)
         center.remove(id)
@@ -99,7 +116,11 @@ class NotificationSource : NotificationListenerService() {
         val id = NOTE + sbn.key
         val now = SystemClock.elapsedRealtime()
         val follows = now < (busyUntil[pkg] ?: 0)
+        val apart = profiles.isApart(sbn.user)
+        val choice = prefs.number(Prefs.PROFILES)
+        if (apart && choice == Prefs.SKIP) return end(id)
         var item = reader.read(id, pkg, n, fresh, isLoud(sbn), follows)
+        if (apart && (choice == Prefs.COVER || profiles.isShut(sbn.user))) item = item?.let { reader.cover(it, n) }
         // A recording takes a while to be saved.
         if (item?.progress != null) busyUntil[pkg] = now + FOLLOW_MS
         if (item?.recorder == true) busyUntil[pkg] = now + RECORDED_MS
@@ -250,6 +271,7 @@ class NotificationSource : NotificationListenerService() {
     class Seen(val name: String, val kind: Kind?)
 
     companion object {
+        private val PROFILE_NEWS = listOf(Intent.ACTION_MANAGED_PROFILE_AVAILABLE, Intent.ACTION_MANAGED_PROFILE_UNAVAILABLE, Intent.ACTION_MANAGED_PROFILE_UNLOCKED)
         private const val NOTE = "note:"
         private const val FOLLOW_MS = 4000L
         private const val RECORDED_MS = 45_000L
@@ -257,7 +279,8 @@ class NotificationSource : NotificationListenerService() {
         /** Since the listener started; [Prefs.seen] remembers the apps for longer. */
         val seen = HashMap<String, Seen>()
 
-        private var connected: NotificationSource? = null
+        var connected: NotificationSource? = null
+            private set
 
         fun report() = connected?.report() ?: "notification access: off"
 

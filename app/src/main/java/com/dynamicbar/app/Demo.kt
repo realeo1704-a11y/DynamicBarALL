@@ -86,7 +86,7 @@ class Demo(private val context: Context, private val center: () -> LiveCenter) {
                 clock = clock, recorder = true,
                 actions = listOf(
                     LiveAction(context.getString(R.string.demo_pause), if (running) R.drawable.g_pause else R.drawable.g_play) { recorder(clock.millis() / 1000, !running) },
-                    LiveAction(context.getString(R.string.try_clear), R.drawable.g_stop, NotificationReader.CALL_RED) { center().remove(RECORDER) },
+                    LiveAction(context.getString(R.string.demo_stop), R.drawable.g_stop, NotificationReader.CALL_RED) { center().remove(RECORDER) },
                 ),
             ),
         )

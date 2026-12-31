@@ -6,4 +6,5 @@ enum class Style(val key: String, val title: Int, val text: Int, val gestures: I
     ONE("one", R.string.style_one, R.string.style_one_text, R.string.gestures_one),
     ORIGIN("origin", R.string.style_origin, R.string.style_origin_text, R.string.gestures_origin),
     HARMONY("harmony", R.string.style_harmony, R.string.style_harmony_text, R.string.gestures_harmony),
+    IOS("ios", R.string.style_ios, R.string.style_ios_text, R.string.gestures_ios),
 }

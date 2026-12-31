@@ -1,11 +1,15 @@
 package com.dynamicbar.app
 
 import android.animation.ValueAnimator
+import android.annotation.TargetApi
+import android.app.LocaleManager
 import android.content.ComponentName
 import android.content.Intent
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.LocaleList
 import android.provider.Settings
 import android.transition.ChangeBounds
 import android.transition.Fade
@@ -34,7 +38,7 @@ class MainActivity : Page() {
     private lateinit var blocked: View
     private lateinit var power: Knob
     private lateinit var look: LinearLayout
-    private val tiles = HashMap<Style, () -> Unit>()
+    private var paintStyles: () -> Unit = {}
     private val pages = ArrayList<View>()
     private val tabs = ArrayList<Tab>()
     private lateinit var toolbar: LinearLayout
@@ -53,7 +57,7 @@ class MainActivity : Page() {
         buildShow()
         buildToolbar()
         open(savedInstanceState?.getInt(TAB) ?: 0, animate = false)
-        if (prefs.style == null && savedInstanceState == null) startActivity(Intent(this, StyleActivity::class.java))
+        if (prefs.number(Prefs.SETUP) < SetupActivity.VERSION && savedInstanceState == null) startActivity(Intent(this, SetupActivity::class.java))
     }
 
     override fun onSaveInstanceState(state: Bundle) {
@@ -74,6 +78,7 @@ class MainActivity : Page() {
         setup.settle()
         power.on = prefs.on(Prefs.ENABLED)
         restyle()
+        if (Updates.due(prefs)) lookForUpdate(asked = false)
     }
 
     override fun onPreference() {
@@ -100,7 +105,7 @@ class MainActivity : Page() {
             buildLook(style)
             gestures.setText(style.gestures)
         }
-        tiles.values.forEach { it() }
+        paintStyles()
         onPreference()
     }
 
@@ -143,6 +148,30 @@ class MainActivity : Page() {
         val help = group(page)
         gestures = label("", 14f, R.color.ink2).apply { setLineSpacing(0f, 1.18f); setPadding(px(18), px(16), px(18), px(16)) }
         help.put(gestures)
+        val about = group(page)
+        if (Build.VERSION.SDK_INT >= 33) languages(about)
+        toggle(about, badge(R.drawable.g_download, 170f, 9), R.string.update_auto, Prefs.UPDATES)
+        val line = item(null, getString(R.string.update_version, Updates.name(this)), "", pill(getString(R.string.update_look)) { lookForUpdate(asked = true) })
+        version = (line.getChildAt(0) as LinearLayout).getChildAt(0) as TextView
+        about.put(line)
+        author(about)
+        about.settle()
+    }
+
+    private lateinit var version: TextView
+
+    /** Whoever [asked] hears the answer in any case, others only when there is something new. */
+    private fun lookForUpdate(asked: Boolean) {
+        if (asked) version.text = getString(R.string.update_looking)
+        kotlin.concurrent.thread {
+            val found = runCatching { Updates.look(applicationContext) }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                val news = found.getOrNull()
+                version.text = if (asked && news == null) getString(if (found.isSuccess) R.string.update_none else R.string.update_unreachable) else getString(R.string.update_version, Updates.name(this))
+                if (news != null) startActivity(UpdateActivity.intent(this, news))
+            }
+        }
     }
 
     /** A step of the activation: a button until it is done, then a check mark. */
@@ -214,41 +243,10 @@ class MainActivity : Page() {
         whole.addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         add(whole)
         headline(page, R.string.style_title, getString(R.string.style_text))
-        Style.entries.chunked(2).forEachIndexed { y, two ->
-            val line = LinearLayout(this)
-            two.forEachIndexed { x, style -> line.addView(tile(style), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { if (x > 0) marginStart = px(8) }) }
-            page.addView(line, row(top = if (y == 0) 18 else 8))
-        }
+        paintStyles = styles(page) { restyle() }
         link(group(page), badge(R.drawable.u_compare, 265f, 4), R.string.style_compare, R.string.style_compare_text) { startActivity(Intent(this, StyleActivity::class.java)) }
         look = column()
         page.addView(look, row(top = 0))
-    }
-
-    /** A look with its own capsule on it. The chosen one is filled with the accent colour. */
-    private fun tile(style: Style): View {
-        val show = PreviewStage(this, prefs, style, bare = true)
-        val name = label(getString(style.title), 15f, R.color.ink, 600).apply { isSingleLine = true }
-        val check = badge(R.drawable.u_check, 0f, 9, strong = true)
-        val card = column().apply {
-            setPadding(px(6), px(6), px(6), px(6))
-            addView(Small(context, show, 0.74f, px(74)))
-            addView(LinearLayout(context).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(px(8), px(8), px(4), px(6))
-                addView(name, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-                addView(check, LinearLayout.LayoutParams(px(24), px(24)))
-            }, LinearLayout.LayoutParams(MATCH_PARENT, px(44)))
-            setOnClickListener { prefs.style = style; restyle() }
-        }
-        show.pose()
-        tiles[style] = {
-            val on = style == this.style
-            card.background = ripple(shape(if (on) R.color.soft else R.color.card, 28f))
-            card.isSelected = on
-            name.setTextColor(getColor(if (on) R.color.on_soft else R.color.ink))
-            check.visibility = if (on) View.VISIBLE else View.INVISIBLE
-        }
-        return card
     }
 
     private fun buildLook(style: Style) {
@@ -262,13 +260,16 @@ class MainActivity : Page() {
                 toggle(shape, badge(R.drawable.u_glow, 45f, 8), R.string.grey, own(Prefs.GREY), default = false)
             }
             Style.ORIGIN -> toggle(shape, badge(R.drawable.u_glow, 320f, 8), R.string.glow, own(Prefs.GLOW), text = R.string.glow_text)
+            Style.IOS -> toggle(shape, badge(R.drawable.u_home, 230f, 8), R.string.still, own(Prefs.STILL), text = R.string.still_text)
         }
+        link(group(look), badge(R.drawable.u_siri, 250f, 9), R.string.siri, R.string.siri_text) { startActivity(Intent(this, SiriPage::class.java)) }
+        link(group(look), badge(R.drawable.u_camera, 25f, 4), R.string.eye_title, R.string.eye_text) { startActivity(Intent(this, CameraActivity::class.java)) }
         slider(shape, badge(R.drawable.u_width, 150f, 4), R.string.width, own(Prefs.WIDTH), 0, 80)
         slider(shape, badge(R.drawable.u_height, 25f, 9), R.string.shift_y, own(Prefs.SHIFT_Y), -20, 20)
         slider(shape, badge(R.drawable.u_side, 260f), R.string.shift_x, own(Prefs.SHIFT_X), -60, 60)
 
         val acts = group(look, R.string.behaviour_title, style.title)
-        choice(acts, badge(R.drawable.u_tap, 335f, 8), R.string.tap, own(Prefs.TAP_OPENS_APP), R.string.tap_card, R.string.tap_app)
+        choice(acts, badge(R.drawable.u_tap, 335f, 8), R.string.tap, own(Prefs.TAP_OPENS_APP), R.string.tap_card, R.string.tap_app, default = prefs.tapsOpen(style))
         toggle(acts, badge(R.drawable.g_lock, 215f, 4), R.string.lock_island, own(Prefs.LOCK))
         toggle(acts, badge(R.drawable.g_call, 135f, 9), R.string.auto_open, own(Prefs.AUTO_OPEN), default = false)
         toggle(acts, badge(R.drawable.u_apps, 45f), R.string.panel, own(Prefs.PANEL), text = R.string.panel_text)
@@ -306,6 +307,8 @@ class MainActivity : Page() {
         val words = group(page, R.string.sources_messages)
         source(words, R.drawable.g_copy, 175f, 4, R.string.src_codes, Prefs.CODES)
         source(words, R.drawable.u_message, 235f, 0, R.string.src_messages, Prefs.MESSAGES, default = false)
+        choices(words, badge(R.drawable.g_lock, 0f, 8), R.string.profiles, listOf(R.string.profiles_cover, R.string.profiles_uncover, R.string.mode_never),
+            { prefs.number(Prefs.PROFILES) }) { prefs.set(Prefs.PROFILES, it) }
 
         val more = group(page, R.string.apps_heading)
         link(more, badge(R.drawable.u_apps, 215f, 9), R.string.apps_title, R.string.apps_text) { startActivity(Intent(this, AppsActivity::class.java)) }

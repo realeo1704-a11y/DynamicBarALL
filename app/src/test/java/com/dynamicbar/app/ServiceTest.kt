@@ -123,11 +123,11 @@ class ServiceTest {
         val prefs = Prefs(service)
         center.put(LiveItem("demo", Kind.PROGRESS, "file", progress = 0.5f))
         center.put(LiveItem("watch", Kind.TIMER, "Cronometro", clock = Clock(0, false, null))); idle()
-        for (style in listOf(Style.ONE, Style.ORIGIN, Style.HARMONY, Style.COLOR, Style.HARMONY, Style.ONE)) {
+        for (style in listOf(Style.ONE, Style.ORIGIN, Style.HARMONY, Style.IOS, Style.COLOR, Style.HARMONY, Style.IOS, Style.ONE)) {
             bar.openCard(); idle()
             assertTrue(center.cardOpen)
             prefs.style = style; idle()
-            val expected = when (style) { Style.COLOR -> BarView::class; Style.ONE -> OneBarView::class; Style.ORIGIN -> OriginBarView::class; Style.HARMONY -> HarmonyBarView::class }
+            val expected = when (style) { Style.COLOR -> BarView::class; Style.ONE -> OneBarView::class; Style.ORIGIN -> OriginBarView::class; Style.HARMONY -> HarmonyBarView::class; Style.IOS -> IslandBarView::class }
             assertEquals(expected, bar::class)
             assertFalse(center.cardOpen)
             assertEquals(setOf("demo", "watch"), ids.toSet())
@@ -154,6 +154,22 @@ class ServiceTest {
         assertTrue(bar.expanded)
         bar.collapse(); idle()
         assertTrue(ids.isEmpty())
+    }
+
+    @Test fun `on iOS a tap opens the app and the empty island stays`() {
+        val prefs = Prefs(service)
+        fun place() = BarView::class.java.getDeclaredField("place").apply { isAccessible = true }.get(bar) as BarPlace
+        assertFalse(place().tapOpensApp || place().still)
+        prefs.style = Style.IOS; idle()
+        assertTrue(place().tapOpensApp && place().still)
+        prefs.set(prefs.own(Prefs.STILL), false); idle()
+        assertFalse(place().still)
+        prefs.set(prefs.own(Prefs.STILL), true)
+        prefs.set(prefs.own(Prefs.TAP_OPENS_APP), false); idle()
+        assertTrue(!place().tapOpensApp && place().still)
+        // Turned off is off, island or not.
+        prefs.set(Prefs.ENABLED, false); idle()
+        assertFalse(place().still)
     }
 
     private val bar get() = BarService::class.java.getDeclaredField("view").apply { isAccessible = true }.get(service) as BarView

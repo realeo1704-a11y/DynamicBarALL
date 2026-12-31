@@ -257,7 +257,7 @@ class NotificationReaderTest {
         val target = PendingIntent.getBroadcast(context, 1, Intent("answer").setPackage(context.packageName), PendingIntent.FLAG_MUTABLE)
         val answer = Notification.Action.Builder(null, "Rispondi", target).addRemoteInput(RemoteInput.Builder("text").build()).build()
         val item = read(builder("Anna Rossi", "A che ora?", ongoing = false).addAction(answer).addAction(button("Già letto")), "a.chat")!!
-        assertEquals(listOf("Rispondi", "Già letto"), item.actions.map { it.label })
+        assertEquals(listOf(context.getString(R.string.reply), "Già letto"), item.actions.map { it.label })
         assertEquals("Anna", item.short)
         item.actions.first().run()
 
@@ -270,6 +270,67 @@ class NotificationReaderTest {
         val sent = shadowOf(context).broadcastIntents.last { it.action == "answer" }
         assertEquals("Alle 8", RemoteInput.getResultsFromIntent(sent).getCharSequence("text").toString())
         assertEquals(true, screen.get().isFinishing)
+    }
+
+    // The same on phones that speak English
+
+    @Test fun `English timers, stopwatches and alarms`() {
+        val timer = builder("Timer").setCategory(Notification.CATEGORY_PROGRESS).setCustomContentView(drawnClock(60_000))
+        assertClock(read(timer.addAction(button("Resume")).addAction(button("Reset")), "com.google.android.deskclock"), 60_000, paused = true)
+        val watch = builder("Stopwatch").setUsesChronometer(true).setWhen(System.currentTimeMillis() - 65_000).setShowWhen(true)
+            .addAction(button("Pause")).addAction(button("Lap"))
+        val running = read(watch, "com.google.android.deskclock")!!
+        assertEquals("01:05", formatClock(running.clock!!))
+        assertEquals(listOf(R.drawable.g_pause, R.drawable.g_flag), running.actions.map { it.glyph })
+        val alarm = read(builder("Alarm", "7:30 AM").setCategory(Notification.CATEGORY_ALARM).setFullScreenIntent(tap("ring"), true)
+            .addAction(button("Snooze")).addAction(button("Dismiss")), "com.google.android.deskclock")!!
+        assertEquals(Kind.ALARM, alarm.kind)
+        assertEquals("7:30", alarm.short)
+        assertEquals(listOf(R.drawable.g_snooze, R.drawable.g_close), alarm.actions.map { it.glyph })
+    }
+
+    @Test fun `English recordings, and what is not one`() {
+        for (title in listOf("Recording screen and audio", "Screen recording in progress", "Recording your screen", "Voice recording", "Recording paused")) {
+            assertEquals(title, true, read(builder(title), "a.tool")?.recorder)
+        }
+        for (title in listOf("Screen recording saved", "Processing screen recording", "Recording stopped")) {
+            assertNull(title, read(builder(title), "com.android.systemui")?.takeIf { it.recorder })
+        }
+        assertEquals(Kind.MESSAGE, read(builder("Screen recording saved", "Tap to view", ongoing = false), "com.android.systemui", follows = true)?.kind)
+        assertNull(read(builder("Record store", "New records are in", ongoing = false), "a.shop"))
+    }
+
+    @Test fun `English hotspot and screen sharing`() {
+        val hotspot = read(builder("Hotspot on", "1 device connected").addAction(button("Turn off hotspot")), "com.android.networkstack.tethering")!!
+        assertEquals(Kind.SYSTEM, hotspot.kind)
+        assertEquals(listOf(R.drawable.g_stop), hotspot.actions.map { it.glyph })
+        for (title in listOf("Sharing your screen", "Screen sharing", "Casting screen")) assertEquals(title, Kind.SYSTEM, read(builder(title), "com.android.systemui")?.kind)
+    }
+
+    @Test fun `English downloads, directions and arrivals`() {
+        assertEquals(0.5f, read(builder("Downloading", "512 MB of 1.0 GB"), "a.shop")!!.progress!!, 0.02f)
+        assertEquals(0.25f, read(builder("Backing up photos", "10 MB out of 40 MB"), "a.cloud")!!.progress!!, 0.001f)
+        assertEquals("0.5 mi", read(builder("Main Street", "in 0.5 mi turn left").setCategory(Notification.CATEGORY_NAVIGATION))!!.short)
+        assertEquals("12 min", read(builder("Your order is on its way", "Arriving in 12 min"), "a.food")!!.short)
+        assertEquals("1 minute", read(builder("Your driver is close", "1 minute away"), "a.taxi")!!.short)
+        assertNull("old news is not an arrival", read(builder("21° and sunny", "Updated 5 min ago"), "a.weather"))
+        assertNull(read(builder("21° e sereno", "Aggiornato 5 min fa"), "a.weather"))
+    }
+
+    @Test fun `English login codes`() {
+        for (text in listOf("Your verification code is 482913", "Your sign-in code: 482 913. Don't share it", "482913 is your one-time password for a payment of \$1500")) {
+            assertEquals(text, "482913", read(builder("Bank", text, ongoing = false), "a.sms")?.short)
+        }
+        for (text in listOf("Discount code inside: spend \$1500 and save", "See you at 18:30", "Call 3331234567 for the code", "Password changed")) {
+            assertNull(text, read(builder("Shop", text, ongoing = false), "a.sms"))
+        }
+    }
+
+    @Test fun `English background noise stays out`() {
+        assertNull(read(builder("VPN on", "Connected to London"), "a.vpn"))
+        assertNull(read(builder("USB debugging connected", "Tap to turn off USB debugging"), "android"))
+        assertNull(read(builder("Charging", "35 min until full"), "android"))
+        assertNull(read(builder("Anna", "See you at 18:30", ongoing = false), "a.chat"))
     }
 
     @Test fun `background noise stays out`() {

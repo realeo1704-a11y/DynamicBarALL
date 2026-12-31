@@ -40,7 +40,7 @@ class AppsActivity : Page() {
             Dynamic Bar ${packageManager.getPackageInfo(packageName, 0).versionName}
             ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (${Build.DISPLAY})
             screen ${resources.displayMetrics.widthPixels}x${resources.displayMetrics.heightPixels} @${resources.displayMetrics.densityDpi}, ${display.refreshRate.toInt()} Hz
-            camera ${display.cutout?.boundingRects}
+            camera ${display.cutout?.boundingRects} is ${cameraOf(display.cutout, resources.displayMetrics.density)}
             bar ${BarService.running}, notifications ${NotificationSource.isEnabled(this)}, blur ${windowManager.isCrossWindowBlurEnabled}
         """.trimIndent() + "\n\n" + NotificationSource.report()
         getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(getString(R.string.diagnose), report))

@@ -35,16 +35,15 @@ class OneContent(context: Context, dp: Float, private val cards: () -> Int) : Ba
     // region Capsule
 
     override fun capsuleHeight(p: BarPlace) =
-        if (p.bottom) super.capsuleHeight(p) else max(29.2f * dp, holeHalf(p) * 2 + 5 * dp)
+        if (p.bottom) super.capsuleHeight(p) else max(29.2f * dp, eyeHigh(p) + 5 * dp)
 
     private fun leadWidth(item: LiveItem) = (if (item.media != null && item.art != null) 43.5f else 25.2f) * dp
-    /** Some phones report the hole together with the strip above it, so only the smaller side counts. */
-    private fun holeHalf(p: BarPlace) = (BarView.cameraInCapsule(p)?.let { min(it.width(), it.height()) } ?: (21 * dp)) / 2
+    private fun holeHalf(p: BarPlace) = (BarView.cameraInCapsule(p)?.width() ?: (21 * dp)) / 2
 
     override fun capsuleWidth(item: LiveItem, p: BarPlace): Float {
         if (p.bottom) return super.capsuleWidth(item, p)
         val trail = if (item.media != null) TITLE * dp else trailWidth(item, TEXT * dp)
-        return ((max(leadWidth(item) + 8 * dp, trail + (7.5f + END) * dp) + holeHalf(p)) * 2 + p.extraWidth).coerceIn(104 * dp, p.screenWidth * 0.62f)
+        return ((max(leadWidth(item) + 8 * dp, trail + (7.5f + END) * dp) + holeHalf(p)) * 2 + p.extraWidth).coerceIn(104 * dp, widest(p, 0.62f))
     }
 
     /** Symbol and text belong to the ends of [r], wherever these are while the capsule moves. */

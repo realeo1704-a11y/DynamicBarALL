@@ -8,6 +8,7 @@ import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.PathMeasure
 import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
@@ -102,7 +103,12 @@ open class BarContent(protected val context: Context, protected val dp: Float, s
     // endregion
     // region Capsule and pill
 
-    open fun capsuleHeight(p: BarPlace) = (if (p.bottom) 48 else 30) * dp
+    open fun capsuleHeight(p: BarPlace) = if (p.bottom) 48 * dp else max(30 * dp, eyeHigh(p) + 6 * dp)
+
+    protected fun eyeHigh(p: BarPlace) = (BarView.cameraInCapsule(p)?.height() ?: 0f).coerceAtMost(56 * dp)
+
+    /** As wide as a capsule may get: a [share] of the screen, or more where the camera leaves no other way. */
+    protected fun widest(p: BarPlace, share: Float) = max(p.screenWidth * share, min(p.screenWidth - 6 * dp, (BarView.cameraInCapsule(p)?.width() ?: 0f) + 128 * dp))
 
     open fun capsuleWidth(item: LiveItem, p: BarPlace): Float {
         // The pill fits between the two lock screen shortcuts.
@@ -110,7 +116,7 @@ open class BarContent(protected val context: Context, protected val dp: Float, s
         val lead = 25 * dp
         val trail = trailWidth(item, 13 * dp) + 10.4f * dp
         val hole = BarView.cameraInCapsule(p)?.width() ?: (22 * dp)
-        return ((max(lead, trail) + hole / 2 + 4 * dp) * 2 + p.extraWidth).coerceIn(106 * dp, p.screenWidth * 0.62f)
+        return ((max(lead, trail) + hole / 2 + 4 * dp) * 2 + p.extraWidth).coerceIn(106 * dp, widest(p, 0.62f))
     }
 
     open fun drawCapsule(c: Canvas, item: LiveItem, p: BarPlace, r: RectF, alpha: Float) {
@@ -123,11 +129,34 @@ open class BarContent(protected val context: Context, protected val dp: Float, s
     }
 
     /** Size of the bar when it is reduced to a ring. */
-    fun ringSize(p: BarPlace) = if (p.bottom) 38 * dp else max(30 * dp, (BarView.cameraInCapsule(p)?.width() ?: 0f) + 8 * dp)
+    fun ringSize(p: BarPlace) = if (p.bottom) 38 * dp else (BarView.cameraInCapsule(p)?.let { min(it.width(), it.height()) } ?: 0f).let { max(30 * dp, it + 8 * dp) }
+
+    /** A camera wider than high needs a ring as wide. */
+    fun ringWidth(p: BarPlace): Float {
+        val eye = BarView.cameraInCapsule(p)?.takeIf { it.width() > it.height() * 1.25f } ?: return ringSize(p)
+        return eye.width() + 10 * dp
+    }
 
     /** A ring that tells how far along the activity is, around the camera or around its symbol. */
     open fun drawRing(c: Canvas, item: LiveItem, r: RectF, camera: RectF?, alpha: Float) {
         val outer = r.height() / 2 - 2.2f * dp
+        if (r.width() > r.height() * 1.15f) {
+            // All the way round the capsule, beginning at the top.
+            val whole = Path().apply { val x = r.centerX(); moveTo(x, r.top + 2.2f * dp); lineTo(r.right - r.height() / 2, r.top + 2.2f * dp); arcTo(r.right - 2.2f * dp - 2 * outer, r.top + 2.2f * dp, r.right - 2.2f * dp, r.bottom - 2.2f * dp, -90f, 180f, false); lineTo(r.left + r.height() / 2, r.bottom - 2.2f * dp); arcTo(r.left + 2.2f * dp, r.top + 2.2f * dp, r.left + 2.2f * dp + 2 * outer, r.bottom - 2.2f * dp, 90f, 180f, false); close() }
+            val measure = PathMeasure(whole, false)
+            val part = Path().also { measure.getSegment(0f, measure.length * (item.share() ?: 1f).coerceIn(0f, 1f), it, true) }
+            paint.shader = null
+            paint.style = Paint.Style.STROKE
+            paint.strokeCap = Paint.Cap.ROUND
+            paint.strokeWidth = 2.4f * dp
+            val color = item.art?.accent ?: item.accent
+            paint.color = color.withAlpha(0.28f * alpha)
+            c.drawPath(whole, paint)
+            paint.color = color.withAlpha(alpha)
+            c.drawPath(part, paint)
+            paint.style = Paint.Style.FILL
+            return
+        }
         ring(c, r.centerX(), r.centerY(), outer, item.share() ?: 1f, item.art?.accent ?: item.accent, alpha)
         if (camera != null) return
         val inner = outer - 3.4f * dp
@@ -163,7 +192,7 @@ open class BarContent(protected val context: Context, protected val dp: Float, s
     }
 
     /** The cover, the app's icon, or a symbol in the colour of the activity. */
-    protected fun lead(c: Canvas, item: LiveItem, r: RectF, alpha: Float, round: Boolean) {
+    protected open fun lead(c: Canvas, item: LiveItem, r: RectF, alpha: Float, round: Boolean) {
         val picture = item.art?.cover ?: item.icon
         when {
             picture != null -> picture(c, picture, r, if (round) r.width() / 2 else r.width() * 0.24f, alpha)
@@ -234,7 +263,10 @@ open class BarContent(protected val context: Context, protected val dp: Float, s
 
     protected fun Int.scaled(alpha: Float) = withAlpha((this ushr 24) / 255f * alpha)
 
-    protected fun trailText(item: LiveItem) = item.clock?.let(::formatClock) ?: item.short
+    /** How this look writes a time. */
+    protected open fun told(clock: Clock, ticksAgo: Int = 0) = formatClock(clock, ticksAgo)
+
+    protected fun trailText(item: LiveItem) = item.clock?.let { told(it) } ?: item.short
 
     /** Digits are measured on a fixed grid so that nothing twitches every second. */
     protected fun steady(value: String) = text.measureText(value.replace(DIGIT, "0"))
@@ -269,18 +301,18 @@ open class BarContent(protected val context: Context, protected val dp: Float, s
     }
 
     /** A running time. The digits that change melt into the new ones, sliding a little upwards. */
-    protected fun time(c: Canvas, clock: Clock, x: Float, baseline: Float, size: Float, color: Int, alpha: Float) {
-        val now = formatClock(clock)
+    protected fun time(c: Canvas, clock: Clock, x: Float, baseline: Float, size: Float, color: Int, alpha: Float, face: Typeface = bold, tight: Float = 1f) {
+        val now = told(clock)
         val into = clock.sinceTick()
         val t = (into / ROLL).coerceIn(0f, 1f)
-        val before = if (t < 1f) formatClock(clock, ticksAgo = 1) else now
+        val before = if (t < 1f) told(clock, ticksAgo = 1) else now
         if (t < 1f) alive = true
-        style(size, bold)
+        style(size, face)
         val digit = text.measureText("0")
         var at = x
         now.forEachIndexed { i, char ->
             val old = if (before.length == now.length) before[i] else char
-            val room = if (char.isDigit()) digit else text.measureText(char.toString())
+            val room = tight * if (char.isDigit()) digit else text.measureText(char.toString())
             if (old == char) character(c, char, at, room, baseline, color, alpha) else {
                 character(c, old, at, room, baseline - size * 0.28f * t, color, alpha * (1 - t))
                 character(c, char, at, room, baseline + size * 0.28f * (1 - t), color, alpha * t)
@@ -391,14 +423,14 @@ open class BarContent(protected val context: Context, protected val dp: Float, s
     }
 
     /** In [box]. Halfway through a change of song it is seen edge on, and the picture is swapped. */
-    protected fun cover(c: Canvas, item: LiveItem, alpha: Float) {
+    protected fun cover(c: Canvas, item: LiveItem, alpha: Float, radius: Float = 8 * dp) {
         val turn = flip.value.coerceIn(0f, 1f)
         val shown = (if (turn < 0.5f) oldCover else cover) ?: item.icon
         c.save()
         c.scale(abs(cos(turn * Math.PI)).toFloat().coerceAtLeast(0.02f), 1f, box.centerX(), box.centerY())
-        if (shown != null) picture(c, shown, box, 8 * dp, alpha) else {
+        if (shown != null) picture(c, shown, box, radius, alpha) else {
             plain(WHITE, 0.14f * alpha)
-            c.drawRoundRect(box, 8 * dp, 8 * dp, paint)
+            c.drawRoundRect(box, radius, radius, paint)
             glyph(c, R.drawable.g_play, box.centerX(), box.centerY(), 24 * dp, WHITE, alpha)
         }
         c.restore()

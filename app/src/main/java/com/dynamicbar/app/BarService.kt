@@ -31,6 +31,7 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import kotlin.concurrent.thread
 import kotlin.math.min
 
 /**
@@ -38,7 +39,7 @@ import kotlin.math.min
  * draw over the status bar and the lock screen; this one never reads what is on screen, it only
  * learns which app is in front.
  */
-class BarService : AccessibilityService(), BarView.Host {
+class BarService : AccessibilityService(), BarView.Host, Siri.Host {
 
     private lateinit var prefs: Prefs
     private lateinit var windows: WindowManager
@@ -90,6 +91,8 @@ class BarService : AccessibilityService(), BarView.Host {
         this.system = system
         panel = QuickPanel(this, center, system, prefs, close = { view.collapse() }).also { system.onSwitch = it::refresh }
         running = true
+        siri = Siri(this, this)
+        current = this
         refresh()
     }
 
@@ -118,6 +121,9 @@ class BarService : AccessibilityService(), BarView.Host {
     override fun onDestroy() {
         if (running) {
             running = false
+            siri?.destroy()
+            siri = null
+            current = null
             center.onChange = null
             system?.stop()
             unregisterReceiver(screenReceiver)
@@ -181,25 +187,75 @@ class BarService : AccessibilityService(), BarView.Host {
         room.set(0, top, place.screenWidth, top + reach)
         if (TOUCH_REGIONS) moveWindow(room)
 
-        view.place(place.copy(spot = spot))
+        view.place(place.copy(spot = spot, call = prefs.on(Prefs.SIRI, false) && !place.bottom && !locked && !hidden && !landscape && !immersive, still = place.still && !hidden && !landscape && !immersive))
         this.locked = locked
         this.hidden = hidden
         hideInApp = prefs.on(prefs.own(Prefs.HIDE_IN_APP))
         glass = prefs.on(prefs.own(Prefs.GLASS))
+        // Whoever wants no notifications on the lock screen gets none here either.
+        siri?.mind(screenOn && siriFits)
+        if (screenOn && !locked && Updates.due(prefs)) lookForUpdate()
+        if (locked) lockScreenTells = runCatching { Settings.Secure.getInt(contentResolver, "lock_screen_show_notifications", 1) != 0 }.getOrDefault(true)
         update()
     }
+
+    private var looking = false
+
+    /** A new version is told once on the bar itself. */
+    private fun lookForUpdate() {
+        if (looking) return
+        looking = true
+        thread {
+            val news = runCatching { Updates.look(applicationContext) }.getOrNull()
+            // Without an answer it tries again another time, not every time the screen goes on.
+            if (news == null) prefs.store.edit().putLong(Prefs.UPDATE_LOOKED, System.currentTimeMillis()).apply()
+            Handler(Looper.getMainLooper()).post {
+                looking = false
+                if (!running || news == null || prefs.store.getString(Prefs.UPDATE_TOLD, null) == news.version) return@post
+                prefs.store.edit().putString(Prefs.UPDATE_TOLD, news.version).apply()
+                center.put(LiveItem("sys:update", Kind.SYSTEM, getString(R.string.update_title), "Dynamic Bar ${news.version}", short = news.version, glyph = R.drawable.g_download, accent = 0xFF5B8DFF.toInt(), ttlMs = 60_000,
+                    open = PendingIntent.getActivity(this, 7, UpdateActivity.intent(this, news).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)))
+            }
+        }
+    }
+
+    // region Siri
+
+    private val siriFits get() = prefs.on(Prefs.ENABLED)
+
+    /** Called by the phone's own assistant button, or by a finger that stays on the empty island. */
+    fun callSiri(): Boolean {
+        val siri = siri ?: return false
+        if (!siriFits || !prefs.on(Prefs.SIRI, false)) return false
+        view.collapse()
+        siri.start()
+        return true
+    }
+
+    override fun onHoldSpot() { callSiri() }
+    override fun lair() = measure(locked = false).let { it to (view.lair() ?: RectF(it.screenWidth / 2f - 1, 0f, it.screenWidth / 2f + 1, 2f)) }
+    override fun press(action: Int) = performGlobalAction(action)
+    override fun onSiri(there: Boolean) { view.animate().alpha(if (there) 0f else 1f).setDuration(if (there) 90 else 0).start() }
+    override fun torch(on: Boolean): Boolean {
+        val system = system ?: return false
+        if (system.torchOn != on) system.toggleTorch()
+        return true
+    }
+
+    // endregion
 
     private var locked = false
     private var hidden = true
     private var hideInApp = true
     private var glass = true
+    private var lockScreenTells = true
 
     /** Only the activities changed. This happens many times a second during a download, so it asks the system nothing. */
     private fun update() = view.show(
         when {
             hidden -> emptyList()
             // What someone wrote stays private until the phone is unlocked.
-            locked -> center.visible().filter { it.kind != Kind.MESSAGE }
+            locked -> center.visible().mapNotNull { if (it.kind != Kind.MESSAGE) it else it.covered.takeIf { lockScreenTells } }
             else -> center.visible(foreground.takeIf { hideInApp })
         },
     )
@@ -210,14 +266,16 @@ class BarService : AccessibilityService(), BarView.Host {
         val bounds = metrics.bounds
         val insets = metrics.windowInsets
         val display = getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
-        val hole = display.cutout?.boundingRectTop?.takeIf { !it.isEmpty }
         val chosen = prefs.dress(
             BarPlace(
                 screenWidth = bounds.width(),
                 screenHeight = bounds.height(),
                 statusBottom = insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top,
                 navigationTop = insets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom,
-                camera = hole?.let(::RectF),
+                camera = Eye.of(prefs).place(
+                    cameraOf(display.cutout, density), bounds.width().toFloat(), insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top.toFloat(), density,
+                    prefs.number(Prefs.EYE_WIDE), prefs.number(Prefs.EYE_HIGH),
+                ),
                 bottom = false,
                 locked = locked,
                 onDark = isDarkBehind(),
@@ -335,6 +393,15 @@ class BarService : AccessibilityService(), BarView.Host {
 
     companion object {
         var running = false
+            private set
+
+        private var current: BarService? = null
+
+        /** Siri, by the phone's assistant button. False when it is not there to answer. */
+        fun call() = current?.callSiri() == true
+
+        /** Siri while the bar runs. */
+        var siri: Siri? = null
             private set
 
         private val TOUCH_REGIONS = Build.VERSION.SDK_INT >= 33

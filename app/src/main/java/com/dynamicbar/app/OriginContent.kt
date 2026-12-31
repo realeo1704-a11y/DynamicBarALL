@@ -22,7 +22,7 @@ class OriginContent(context: Context, dp: Float) : BarContent(context, dp, Style
         if (p.bottom) return super.capsuleWidth(item, p)
         val trail = trailWidth(item, 13.5f * dp) + 12 * dp
         val hole = BarView.cameraInCapsule(p)?.width() ?: (22 * dp)
-        return ((max(29 * dp, trail) + hole / 2 + 6 * dp) * 2 + p.extraWidth).coerceIn(116 * dp, p.screenWidth * 0.58f)
+        return ((max(29 * dp, trail) + hole / 2 + 6 * dp) * 2 + p.extraWidth).coerceIn(116 * dp, widest(p, 0.58f))
     }
 
     override fun drawCapsule(c: Canvas, item: LiveItem, p: BarPlace, r: RectF, alpha: Float) {

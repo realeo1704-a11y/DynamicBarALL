@@ -7,6 +7,7 @@ import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.graphics.Bitmap
 import android.graphics.drawable.Icon
 import android.os.Build
@@ -35,7 +36,36 @@ class NotificationReader(private val context: Context, private val prefs: Prefs)
     private class Drawn(val clock: Chronometer?, val bar: ProgressBar?, val words: String)
 
     /** [fresh] is false for notifications that were already there. [follows] tells that the app was just busy with something. */
-    fun read(id: String, pkg: String, n: Notification, fresh: Boolean, loud: Boolean, follows: Boolean = false): LiveItem? {
+    fun read(id: String, pkg: String, n: Notification, fresh: Boolean, loud: Boolean, follows: Boolean = false): LiveItem? =
+        understand(id, pkg, n, fresh, loud, follows)?.let { item ->
+            // On the lock screen a message only says where it comes from, and not even that if the app wants it so.
+            if (item.kind != Kind.MESSAGE || n.visibility == Notification.VISIBILITY_SECRET) item else item.copy(covered = cover(item, n))
+        }
+
+    /**
+     * [item] without anything someone wrote: the app, that there is something, and what can be told from numbers alone.
+     * Opening it leads to the app, where the phone asks for the lock of the folder it is in.
+     */
+    fun cover(item: LiveItem, n: Notification): LiveItem {
+        val pkg = item.pkg.orEmpty()
+        val name = appName(pkg, n)
+        val icon = appIcon(pkg, n)
+        val plain = item.copy(
+            title = name, text = context.getString(R.string.covered), art = null, tracker = null, headline = false, badge = null,
+            icon = icon.takeIf { item.glyph == 0 && item.mark == null },
+            short = when {
+                item.kind == Kind.MESSAGE -> sender(name)
+                item.kind == Kind.CALL -> item.short
+                item.progress != null && item.progress >= 0 -> "${(item.progress * 100).toInt()}%"
+                else -> ""
+            },
+            // Buttons with a symbol of their own are understood; the others carry words of the app.
+            actions = item.actions.filter { it.glyph != 0 && item.kind != Kind.MESSAGE },
+        )
+        return if (item.kind == Kind.MESSAGE) plain.copy(covered = plain.takeIf { n.visibility != Notification.VISIBILITY_SECRET }) else plain
+    }
+
+    private fun understand(id: String, pkg: String, n: Notification, fresh: Boolean, loud: Boolean, follows: Boolean): LiveItem? {
         val mode = prefs.mode(pkg)
         if (mode == Prefs.NEVER || n.extras.containsKey(Notification.EXTRA_MEDIA_SESSION)) return null
 
@@ -344,6 +374,16 @@ class NotificationReader(private val context: Context, private val prefs: Prefs)
 
     private val icons = HashMap<String, Bitmap?>()
 
+    /** Apps that are only in another profile cannot be asked for, but their notifications bring along who they are. */
+    @Suppress("DEPRECATION")
+    private fun brought(n: Notification) = runCatching { n.extras.getParcelable<ApplicationInfo>(EXTRA_BUILT_BY) }.getOrNull()
+
+    private fun appName(pkg: String, n: Notification) =
+        appName(pkg).takeIf { it != pkg } ?: brought(n)?.let { runCatching { context.packageManager.getApplicationLabel(it).toString() }.getOrNull() } ?: pkg
+
+    private fun appIcon(pkg: String, n: Notification) =
+        appIcon(pkg) ?: brought(n)?.let { runCatching { context.packageManager.getApplicationIcon(it).toBitmap(144) }.getOrNull() }
+
     fun appIcon(pkg: String) = icons.getOrPut(pkg) { runCatching { context.packageManager.getApplicationIcon(pkg)?.toBitmap(144) }.getOrNull() }
 
     fun appName(pkg: String): String =
@@ -369,36 +409,37 @@ class NotificationReader(private val context: Context, private val prefs: Prefs)
         private val RECORDER = words("record(er|ing)|screen_?record|(sound|voice|audio|call)_?rec|registra(tore|zion)")
 
         /** What they write while they work, and when they are done. */
-        private val RECORDING = words("registrazione (dello |dell'|di |in |schermo|audio|voc|chiam)|sta registrando|recording (your |the )?(screen|audio|call|in )|screen record|now recording")
-        private val ENDED = words("salvat|saved|complet|elabora|processing|tocca per (vedere|visualizzare)|tap to view")
-        private val SHARING = words("cast(ing)?\\b|trasmission|trasmett|mirroring|screen_?shar|sharing your screen|condivi\\S* (lo |dello )?schermo|media_?projection")
+        private val RECORDING = words("registrazione (dello |dell'|di |in |schermo|audio|voc|chiam)|sta registrando|recording (your |the |a )?(screen|audio|voice|sound|video|call|meeting|in |paused)|(screen|voice|audio|sound|call) record|now recording|paused recording")
+        private val ENDED = words("salvat|saved|complet|elabora|processing|tocca per (vedere|visualizzare)|tap to (view|play|share)|recording (stopped|ended|finished)")
+        private val SHARING = words("cast(ing)?\\b|trasmission|trasmett|mirroring|screen[ _]?shar|shar(e|ing) (your |the )?screen|presenting|condivi\\S* (lo |dello )?schermo|media_?projection")
         private val HOTSPOT = words("hotspot|tether")
+        private const val EXTRA_BUILT_BY = "android.appInfo"
         private const val EXTRA_SUBSTITUTE_NAME = "android.substName"
         private val MAP_APP = words("maps|waze|navi|here\\.app|citymapper|osmand|moovit")
         private val SYSTEM = setOf("android", "com.android.systemui")
         private val LIVE = setOf(Notification.CATEGORY_STOPWATCH, Notification.CATEGORY_WORKOUT, Notification.CATEGORY_LOCATION_SHARING)
 
         private val TIME = Regex("""\b(?:\d{1,2}:)?\d{1,2}:\d{2}\b""")
-        private val ETA = words("""\b\d{1,3}\s?(?:min|mins|minuti|minuto|minutes)\b""")
+        private val ETA = words("""\b\d{1,3}\s?(?:min|mins|minuti|minuto|minutes?)\b(?!\.? (?:ago|fa)\b)""")
 
         /** "350 m", "1,2 km", "0.5 mi" in the text of a navigation notification. */
         private val DISTANCE = Regex("""\d+(?:[.,]\d+)?\s?(?:km|m|mi|ft|yd)\b""")
         private val PERCENT = Regex("""\b(\d{1,3})(?:[.,]\d+)?\s?%""")
-        private val SIZES = words("""([\d.,]+)\s?([kmg]b)?\s?(?:/|di|of|su)\s?([\d.,]+)\s?([kmg]b)\b""")
-        private val TRANSFER = words("download|scaric|upload|caricament|install|aggiorn|updating|sincroniz|syncing|esporta|export|backup|copia|copying|invio|sending|trasfer|transfer")
+        private val SIZES = words("""([\d.,]+)\s?([kmg]b)?\s?(?:/|di|(?:out )?of|su)\s?([\d.,]+)\s?([kmg]b)\b""")
+        private val TRANSFER = words("download|scaric|upload|caricament|install|aggiorn|updating|sincroniz|syncing|esporta|export|backup|copia|copying|invio|sending|trasfer|transfer|backing up|receiving|importing|extracting")
 
-        private val CODE_WORDS = words("codice|code|otp|verific|password|pin\\b|2fa|accesso|login")
-        private val CODE = Regex("(?<![\\d.,:/+])(\\d{4,8}|\\d{3}[ -]\\d{3})(?![\\d.,:/]\\d|\\d|\\s?[€$%])")
+        private val CODE_WORDS = words("codice|code|otp|verific|password|pin\\b|2fa|accesso|login|log in|sign[ -]?in|one-time")
+        private val CODE = Regex("(?<![\\d.,:/+$£€#])(\\d{4,8}|\\d{3}[ -]\\d{3})(?![\\d.,:/]\\d|\\d|\\s?[€$%])")
 
-        private val PAUSE = words("paus|sospendi")
+        private val PAUSE = words("paus|sospendi|suspend")
         private val RESUME = words("riprendi|resume|avvia|start|continu")
         private val ROUND = listOf(
             PAUSE to (R.drawable.g_pause to WATCH_BLUE),
             RESUME to (R.drawable.g_play to WATCH_BLUE),
-            words("giro|lap|parzial|intermedi") to (R.drawable.g_flag to 0),
-            words("posticip|snooze|rimanda|ritarda") to (R.drawable.g_snooze to 0),
-            words("stop|interrompi|ferma|termina|disattiva hotspot|scollega|disconnect") to (R.drawable.g_stop to CALL_RED),
-            words("annulla|cancel|elimina|delete|reset|ripristina|reimposta|azzera|chiudi|ignora|dismiss|disattiva|spegni") to (R.drawable.g_close to 0),
+            words("giro|\\blap|\\bsplit|parzial|intermedi") to (R.drawable.g_flag to 0),
+            words("posticip|snooze|rimanda|ritarda|postpone|remind") to (R.drawable.g_snooze to 0),
+            words("stop|interrompi|ferma|termina|disattiva hotspot|scollega|disconnect|turn off (the )?hotspot|\\bend\\b|finish") to (R.drawable.g_stop to CALL_RED),
+            words("annulla|cancel|elimina|delete|discard|reset|ripristina|reimposta|azzera|clear|chiudi|close|ignora|dismiss|disattiva|spegni|turn off") to (R.drawable.g_close to 0),
         )
 
         fun parseTime(value: String): Long = value.split(':').fold(0L) { sum, part -> sum * 60 + part.toLong() } * 1000

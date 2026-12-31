@@ -16,6 +16,7 @@ class Fonts private constructor(titles: Int, private val face: (Int) -> Typeface
     val regular by lazy { face(400) }
     val medium by lazy { face(500) }
     val semi by lazy { face(600) }
+    val heavy by lazy { face(700) }
     /** For titles and times. */
     val bold by lazy { face(titles) }
 
@@ -25,11 +26,13 @@ class Fonts private constructor(titles: Int, private val face: (Int) -> Typeface
             Style.ONE to setOf("samsung"),
             Style.ORIGIN to setOf("vivo", "iqoo"),
             Style.HARMONY to setOf("huawei"),
+            // Apple writes only on its own phones, which this app does not run on.
+            Style.IOS to emptySet(),
         )
         private val loaded = HashMap<Style, Fonts>()
 
         fun get(context: Context, style: Style): Fonts = loaded.getOrPut(style) {
-            val titles = if (style == Style.ONE) 700 else 600
+            val titles = when (style) { Style.ONE -> 700; Style.IOS -> 500; else -> 600 }
             if (Build.MANUFACTURER.lowercase() in MAKERS.getValue(style)) Fonts(titles, ::system)
             else Fonts(titles) { inter(context.applicationContext ?: context, it, if (style == Style.ONE) 14 else 24) }
         }

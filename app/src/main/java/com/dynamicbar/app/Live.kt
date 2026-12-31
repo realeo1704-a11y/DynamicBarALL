@@ -123,6 +123,8 @@ data class LiveItem(
     val recorder: Boolean = false,
     val open: PendingIntent? = null,
     val ttlMs: Long = 0,
+    /** What may be seen of a message while the phone is locked: which app it comes from, or nothing at all. */
+    val covered: LiveItem? = null,
 ) {
     /** How far along it is, for the ring of the reduced bar. */
     fun share(): Float? = when {

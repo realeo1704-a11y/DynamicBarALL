@@ -1,6 +1,9 @@
 package com.dynamicbar.app
 
 import android.app.Activity
+import android.os.LocaleList
+import android.app.LocaleManager
+import android.annotation.TargetApi
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -151,9 +154,12 @@ abstract class Page : Activity() {
         group.put(item(icon, getString(title), getString(text), arrow).apply { setOnClickListener { run() } })
     }
 
+    /** Who made this, and where to find them. */
+    protected fun author(group: Group) = link(group, badge(R.drawable.u_video, 0f, 9), R.string.made_by, R.string.made_by_text) { go(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com/@L_3o-n0t"))) }
+
     /** Two options side by side, for a preference that is off for the first and on for the second. */
-    protected fun choice(group: Group, icon: View, title: Int, key: String, off: Int, on: Int) =
-        choices(group, icon, title, listOf(off, on), { if (prefs.on(key, false)) 1 else 0 }) { prefs.set(key, it == 1) }
+    protected fun choice(group: Group, icon: View, title: Int, key: String, off: Int, on: Int, default: Boolean = false) =
+        choices(group, icon, title, listOf(off, on), { if (prefs.on(key, default)) 1 else 0 }) { prefs.set(key, it == 1) }
 
     protected fun choices(group: Group, icon: View, title: Int, names: List<Int>, chosen: () -> Int, choose: (Int) -> Unit) {
         val block = column().apply { setPadding(0, 0, 0, px(14)) }
@@ -192,6 +198,84 @@ abstract class Page : Activity() {
         shown.contentDescription = getString(R.string.reset)
         shown.setOnClickListener { rail.value = 0; prefs.set(key, 0); tell(0); onPreference() }
         group.put(block)
+    }
+
+    // endregion
+    // region Choices
+
+    /** Android keeps the choice and starts the page again; before Android 13 the app speaks the language of the phone. */
+    @TargetApi(33)
+    protected fun languages(group: Group) {
+        val manager = getSystemService(LocaleManager::class.java)
+        val tags = listOf("", "en", "it")
+        choices(group, badge(R.drawable.u_language, 215f, 9), R.string.language, listOf(R.string.language_auto, R.string.language_en, R.string.language_it),
+            { tags.indexOf(manager.applicationLocales.takeIf { !it.isEmpty }?.get(0)?.language.orEmpty()).coerceAtLeast(0) }) {
+            manager.applicationLocales = LocaleList.forLanguageTags(tags[it])
+        }
+    }
+
+    /** All looks, each with its own capsule on it. What comes back shows which one is in use. */
+    protected fun styles(page: LinearLayout, chosen: () -> Unit): () -> Unit {
+        val paint = ArrayList<() -> Unit>()
+        Style.entries.chunked(2).forEachIndexed { y, two ->
+            val line = LinearLayout(this)
+            two.forEachIndexed { x, style ->
+                val show = PreviewStage(this, prefs, style, bare = true)
+                val name = label(getString(style.title), 15f, R.color.ink, 600).apply { isSingleLine = true }
+                val check = badge(R.drawable.u_check, 0f, 9, strong = true)
+                val card = column().apply {
+                    setPadding(px(6), px(6), px(6), px(6))
+                    addView(Small(context, show, 0.74f, px(74)))
+                    addView(LinearLayout(context).apply {
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(px(8), px(8), px(4), px(6))
+                        addView(name, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                        addView(check, LinearLayout.LayoutParams(px(24), px(24)))
+                    }, LinearLayout.LayoutParams(MATCH_PARENT, px(44)))
+                    setOnClickListener { prefs.style = style; chosen() }
+                }
+                show.pose()
+                paint += {
+                    val on = style == (prefs.style ?: Style.COLOR)
+                    // The chosen one is filled with the accent colour.
+                    card.background = ripple(shape(if (on) R.color.soft else R.color.card, 28f))
+                    card.isSelected = on
+                    name.setTextColor(getColor(if (on) R.color.on_soft else R.color.ink))
+                    check.visibility = if (on) View.VISIBLE else View.INVISIBLE
+                }
+                line.addView(card, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { if (x > 0) marginStart = px(8) })
+            }
+            page.addView(line, row(top = if (y == 0) 18 else 8))
+        }
+        return { paint.forEach { it() } }
+    }
+
+    /** Every kind of front camera, and two sliders for those that are still different. */
+    protected fun cameras(page: LinearLayout) {
+        val pictures = ArrayList<Pair<Eye, EyePicture>>()
+        fun paint() = Eye.of(prefs).let { now -> pictures.forEach { (eye, picture) -> picture.chosen = eye == now; (picture.parent as View).isSelected = eye == now } }
+        Eye.entries.chunked(4).forEachIndexed { y, four ->
+            val line = LinearLayout(this)
+            for (x in 0 until 4) {
+                val eye = four.getOrNull(x)
+                val cell: View = if (eye == null) View(this) else column().apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    contentDescription = getString(eye.title)
+                    val picture = EyePicture(context, eye)
+                    pictures += eye to picture
+                    addView(picture, LinearLayout.LayoutParams(MATCH_PARENT, px(58)))
+                    addView(label(getString(eye.title), 11.5f, R.color.ink2, 500).apply { gravity = Gravity.CENTER; maxLines = 2 }, LinearLayout.LayoutParams(MATCH_PARENT, px(34)).apply { topMargin = px(5) })
+                    setOnClickListener { prefs.store.edit().putString(Prefs.EYE, eye.key).apply(); paint(); onPreference() }
+                }
+                line.addView(cell, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { if (x > 0) marginStart = px(8) })
+            }
+            page.addView(line, row(top = if (y == 0) 18 else 4))
+        }
+        paint()
+        val box = group(page)
+        slider(box, badge(R.drawable.u_width, 150f, 4), R.string.eye_wider, Prefs.EYE_WIDE, -20, 60)
+        slider(box, badge(R.drawable.u_height, 25f, 9), R.string.eye_higher, Prefs.EYE_HIGH, -15, 25)
+        box.settle()
     }
 
     // endregion

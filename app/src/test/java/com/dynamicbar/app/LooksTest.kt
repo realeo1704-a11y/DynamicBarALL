@@ -40,7 +40,8 @@ class LooksTest(private val style: Style) : BarView.Host {
         center.onChange = { bar.show(center.visible()) }
         center.put(LiveItem("music", Kind.MUSIC, "Song", "Artist", media = Media(true, 0, 60_000, 0, 1f, NoControls)))
         center.put(LiveItem("watch", Kind.TIMER, "Stopwatch", glyph = R.drawable.g_stopwatch, clock = Clock(0, false, null)))
-        wait(90)
+        // Until everything has come to rest: a drop takes its time.
+        wait(150)
     }
 
     private object NoControls : MediaControls {
@@ -188,7 +189,33 @@ class LooksTest(private val style: Style) : BarView.Host {
                 tap(areas.single().exactCenterX(), areas.single().top + 40f)
                 assertEquals("music", opened?.id)
             }
+            Style.IOS -> {
+                assertEquals(2, areas.size)
+                val (drop, island) = areas.sortedByDescending { it.left }
+                // The island keeps its right end by the camera and grows to the left; the drop is wider than high.
+                assertTrue(island.contains(360, 56) && 360 - island.left > island.right - 360)
+                assertTrue(drop.left > 360 && drop.width() > drop.height())
+                tap(drop.exactCenterX(), drop.exactCenterY()); wait(90)
+                assertTrue(bar.expanded)
+                assertEquals("watch", front)
+                // The card grows downwards from the very place of the island.
+                assertEquals(island.top + 16f, areas.single().top.toFloat(), 2f)
+                tap(areas.single().left + 40f, areas.single().top + 40f)
+                assertEquals("music", opened?.id)
+            }
         }
+    }
+
+    /** The iPhone's island does not go away, unless its owner wants it to. */
+    @Test fun `the empty island stays only on iOS`() {
+        fun left(still: Boolean): Int {
+            bar.place(BarPlace(720, 1560, 84, 48, RectF(338f, 34f, 382f, 78f), bottom = false, haptics = false, still = still))
+            center.put(LiveItem("music", Kind.MUSIC, "Song", "Artist", media = Media(true, 0, 60_000, 0, 1f, NoControls))); wait(60)
+            center.removeAll(""); wait(120)
+            return areas.size
+        }
+        assertEquals(if (style == Style.IOS) 1 else 0, left(still = true))
+        assertEquals(0, left(still = false))
     }
 
     companion object {

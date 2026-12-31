@@ -62,6 +62,10 @@ data class BarPlace(
     val grey: Boolean = false,
     /** OriginOS: light in the colour of the activity rises from below the cards. */
     val glow: Boolean = true,
+    /** iOS: the empty island stays when there is nothing to show. */
+    val still: Boolean = false,
+    /** Siri can be called by holding the empty centre. */
+    val call: Boolean = false,
 )
 
 /**
@@ -82,6 +86,8 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
         fun dismiss(item: LiveItem)
         /** A tap on the empty place of the capsule. */
         fun onSpot()
+        /** A finger that stays there. */
+        fun onHoldSpot() = Unit
         /** A pull downwards from there, which is meant for the notification shade. */
         fun onPullDown()
         /** The user swiped from [from] to [to], the one after it or, if not [forward], before it. */
@@ -303,7 +309,7 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
         val item = shown
         if (item != null && items.isNotEmpty() && !expanded) {
             val size = if (small) content.ringSize(p) else content.capsuleHeight(p)
-            width.to(if (small) size else content.capsuleWidth(item, p), 0.44f, 0f)
+            width.to(if (small) content.ringWidth(p) else content.capsuleWidth(item, p), 0.44f, 0f)
             height.to(size, 0.34f, 0f)
             body.to(1f)
             ink.to(1f)
@@ -480,8 +486,7 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
         val areas = when {
             expanded -> sheets.filter { !it.closing }.map { cardRect(p, it) }
             items.isNotEmpty() -> shapes(p)
-            p.spot -> listOf(spotRect(p))
-            else -> emptyList()
+            else -> listOfNotNull(stays(p) ?: spotRect(p).takeIf { p.spot || p.call })
         }.map { area ->
             val slop = if (expanded) 0 else (8 * dp).toInt()
             Rect().apply { area.roundOut(this); inset(-slop, -slop) }
@@ -502,13 +507,19 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
     protected fun capsuleRect(p: BarPlace): RectF {
         val item = coming ?: shown ?: items.first()
         val size = if (small) content.ringSize(p) else content.capsuleHeight(p)
-        return around(capsuleX(p), capsuleY(p), if (small) size else content.capsuleWidth(item, p), size)
+        return around(capsuleX(p), capsuleY(p), if (small) content.ringWidth(p) else content.capsuleWidth(item, p), size)
     }
 
     /** Everything that takes a touch while nothing is open. */
     protected open fun shapes(p: BarPlace) = listOf(capsuleRect(p))
 
     protected fun spotRect(p: BarPlace) = around(capsuleX(p), capsuleY(p), 88 * dp, content.capsuleHeight(p))
+
+    /** What Siri grows out of: the empty island where there is one, else the camera. */
+    fun lair(): RectF? = place?.copy(bottom = false)?.let { p -> stays(p) ?: around(capsuleX(p), capsuleY(p), max(hole(p), cameraInCapsule(p)?.width() ?: 0f), hole(p)) }
+
+    /** A shape that is there even without anything to show. */
+    protected open fun stays(p: BarPlace): RectF? = null
 
     /** Space between two cards. */
     protected open val gap get() = GAP * dp
@@ -890,7 +901,7 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
     protected val hold = Runnable {
         held = true
         buzz(HapticFeedbackConstants.LONG_PRESS)
-        activate(second = true)
+        if (grab == Grab.SPOT) host.onHoldSpot() else activate(second = true)
         invalidate()
     }
 
@@ -923,7 +934,7 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
         sheet = if (expanded) sheets.firstOrNull { !it.closing && cardRect(p, it).contains(x, y) } else null
         val touched = sheet
         grab = when {
-            items.isEmpty() -> if (p.spot) Grab.SPOT else Grab.NONE
+            items.isEmpty() -> if (p.spot || p.call || stays(p) != null) Grab.SPOT else Grab.NONE
             touched != null -> {
                 val box = cardRect(p, touched)
                 drag = touched.content.dragAt(x - box.left, y - box.top)
@@ -934,7 +945,7 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
         }
         touched?.press?.to(1f, 0.22f, 0.1f)
         if (grab == Grab.CAPSULE) target = itemAt(x)
-        if (grab == Grab.CAPSULE) postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong())
+        if (grab == Grab.CAPSULE || grab == Grab.SPOT) postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong())
         if (grab == Grab.SEEK) touched?.content?.touchSeek(true)
         invalidate()
     }
@@ -974,6 +985,7 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
         when (action) {
             Grab.NONE -> Unit
             Grab.SPOT -> if (!dragged) {
+                if (!p.spot) return
                 buzz(HapticFeedbackConstants.CONTEXT_CLICK)
                 host.onSpot()
             } else if (!sideways && dy > 20 * dp) host.onPullDown()
@@ -1106,6 +1118,7 @@ open class BarView(context: Context, protected val host: Host) : View(context) {
             Style.ONE -> OneBarView(context, host)
             Style.ORIGIN -> OriginBarView(context, host)
             Style.HARMONY -> HarmonyBarView(context, host)
+            Style.IOS -> IslandBarView(context, host)
         }
 
         /** A hole near the middle sits inside the capsule; one in a corner is left alone. */
